@@ -1,0 +1,137 @@
+#summary Classy - Tutorial
+
+= Self-explanatory roots =
+
+{{{
+var ClassA = classy({
+ constructor: function ClassA() {},
+ aProp: 5,
+ aFunc: function(x) { return x+5; }
+});
+var ClassB = classy({
+ constructor: function ClassB() {},
+ aProp: 7,
+});
+var ClassC = classy({
+ constructor: function ClassC() {},
+ get aProp() { return this.legacy()+2; },
+ aFunc: function(x) { return this.legacy()+3; }
+}, ClassB, ClassA);
+var Obj = new ClassC();
+
+console.log(Obj.aProp); // 9
+console.log(Obj.aFunc(4)); // 12
+}}}
+
+= Details =
+
+== Class declaration ==
+
+So, the class constructor takes, as first argument, the elements of the class.
+After, you can add which other classes this class extends. `classy(members, extends1, extends2, ...)`
+
+If you want a "static" function or property, just add it to the class object: `ClassA.aStatic = 42;`
+
+The algorithm will produce one object as prototype out of all the members (declared and inherited).
+
+The only specific member is `constructor` - though this property is already reserved by JS.
+'constructor' is *not* compulsory but giving a named will :
+ * Appear in the class.toString
+ * look good in good debuggers (like chrome debugger) while it will be the object class displayed
+
+The "legacy" (ie. the "next function to call from the legacy") is available through `this.legacy` - even in getters and setters.
+
+Hint: if no constructor is provided or no name is given to the constructor, and if a `name` string member is given, this name will be used for the class (roughly - to be a valid variable name)
+
+== Side effects ==
+
+The object created will have a `constructor` (even if none were specified) - but even `{}` has a `constructor`.
+The object will also have a `oid` property (read-only) that contains a unique identifier. It never evaluates to false.
+None of those are enumerable (they don't occur in `for(var i in Obj) ...`)
+
+Notes:
+ # To retrieve an object' class, one just has to access `Obj.constructor` - in JS, the class is the constructor.
+ # The `oid` can be used to manage private values - since it can be used as a key in a object defined in a local scope.
+
+Each functions in the object' prototype are wrapped. This is due to the inability to clone functions in JS.
+The wrapping function is just `function() { return original.apply(this, arguments); };` though, they have two read-only properties :
+ * parent : the parent function to call (indeed its wrapper)
+ * original : the wrapped function
+
+== Class object ==
+
+The object created by `classy` is a constructor function with these properties :
+ * `constructor`: `classy`
+ * `prototype`: The generated prototype
+ * `inherits`: the list of classes given as arguments to the `classy` constructor
+ * `members`: the direct members - ie. the first argument given to the `classy` constructor - not even cloned, but frozen
+ * `fleg`: The FlattenedLegacy
+ * `cid`: a unique identifier number (an incremented global number) (note: never 0)
+ * `classify`: `function(obj)` who determines whether `obj` instantiates this class
+ * `extends`: `function(parent)` who determines whether `parent` is a parent of this class
+ * `toString`
+
+== Legacy ==
+
+The `legacy` function who is in the root of every object instantiated by a classy class is called on `this` object in the context of a class-function call and will call the next-function-in-legacy to call. It is impossible to assume exactly which function will be called while flat legacy can change from class to class.
+
+It can:
+ * _Call_ : Take an array of arguments to pass to the legacy.
+`this.legacy([arg1, arg2])`
+ * _Forward_ : Take no arguments and just pass by the given arguments.
+`this.legacy()` is equivalent to `this.legacy(arguments)`
+ * _Chain_ : Take a first parameter as an object (note: open for proposition about options to specify in this object) then a list of arguments.
+{{{
+function(a1, a2, a3) {
+ ...
+ this.legacy({}, X); //This will call the legacy with the arguments (X, a2, a3)
+ ...
+}
+}}}
+
+== Properties ==
+
+If a get/set pair come and have a parent whose property is either given as a constant - either indeed not given (as a constant `undefined`) - a get/set pair will be generated and will just access a private scope-variable. This pair will be stored nowhere, it will just be used as parents for the given getters/setters.
+
+This means that a getter/setter for a property `X` in a class without legacy *has* a `this.legacy` who will just access some private variable. If no setter is specified though, the result will have no setter (it works the same for the getter)
+
+== `classy` API ==
+
+ * `class`: To create a class - It's another access to the global `classy` in case of specific global management.
+ * `emptyLegacy`: The value of `this.legacy` when there is no legacy : allows to call without error (and write `this.legacy.chain(...)` without the need to check first if it exist)
+ * `exception`: Two are raised:
+  * When a cycle is detected in legacy (though it's impossible to happen)
+  * When a specified inheritance doesn't fit (giving its position)
+ * `singleton`: The ClassySingleton shortcut.
+
+== Functions ==
+
+Functions are most of the time virtuals (allowing access to their legacy). While JS uses function for classes - and for other reasons, it can become a problem when you wish a member to specify a class and not to use the legacy.
+
+If, in the legacy, a member is specified as a non-function, the member who is a function will be considered as non-virtual :
+ * It won't be wrapped
+ * It won't be able to access `this.legacy`
+
+In this exemple,
+{{{
+var ClassA = classy({
+ aFunc: false
+});
+var ClassB = classy({
+ aFunc: function(x) { return 5; }
+}, ClassA);
+var ClassC = classy({
+ aFunc: function(x) { return this.legacy()+3; }
+}, ClassB);
+var Obj = new ClassC();
+console.log(Obj.aFunc()); // NaN
+}}}
+
+The prototype of `ClassB` will have for its member `aFunc` the function `function(x) { return this.legacy()+3; }` not wrapped. As `this.legacy` will be an empty function, its return value will be undefined.
+
+== Classying non-classy class ==
+
+If the first parameter is a non-classy class, a regular function, its "prototype" property will be used instead (with the constructor set to that same function, if none).
+This allows to create a Classy class out of a regular class - even if this class was created through another system implementing their one legacy, this wouldn't interfere.
+
+If in the legacy appears a non-classy class, it will be treated the same before being used in the legacy.
