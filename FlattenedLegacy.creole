@@ -1,0 +1,49 @@
+#summary How is multiple-inheritance implemented
+
+The weird-shaped legacy who sometimes result from multiple-inheritance need to be _flattened_ in order to have one and only one "parent" function to call at all time.
+Imagine the typical diamond legacy :
+{{{
+var X = classy({get x() { return 'X'+(this.legacy()||''); }});
+var A = classy({get x() { return 'A'+(this.legacy()||''); }});
+var B = classy({get x() { return 'B'+(this.legacy()||''); }}, A);
+var C = classy({get x() { return 'C'+(this.legacy()||''); }}, A);
+var D = classy({get x() { return 'D'+(this.legacy()||''); }}, B, C);
+var E = classy({get x() { return 'E'+(this.legacy()||''); }}, C, D, X);
+
+var ObjB = new B(), ObjD = new D(), ObjE = new E();
+console.log(ObjB.x); // BA
+console.log(ObjD.x); // DBCA
+console.log(ObjE.x); // EDCBAX
+}}}
+
+= What is guaranteed =
+
+To _flatten_ the legacy, the algorithm will :
+ * First respect the _inheritance_ order.
+Specified by the inheritance of `E`, `C.x` and `D.x` are got after `E.x`.
+ * Then respect the order given in the inheritances specifications *if it doesn't break the first rule*.
+Specified the inheritance of `D`, as no other inheritance interfere, `B.x` will be got before `C.x`.
+Specified the inheritance of `E`, the inheritance of `D` interferes, therefore `D.x` will be got before `C.x`.
+
+
+= What is _not_ guaranteed =
+
+ * The called legacy might not be the one expected : `D.get x` calling `this.legacy`  shouldn't expect to call `B.get x` - as seen in the case of `E.get x`, the order has changed.
+ * It's not because you declare no parent that you have no parent in some flattened legacy. More generally, your legacy might have added elements (but not suppressed) - like in the exemple of `A` who is declared with no parent but ended up having a parent `X` in the legacy of `E`.
+
+= Broken chains =
+
+Beside for the `constructor`, if a function doesn't use `this.legacy`, the parent won't be called - so if one override a procedure to treat some event, for instance, it *should always* call `this.legacy` even if it has no direct legacy.
+
+As specified, `constructor` are treated differently and all constructors are called - either with the given arguments (but no-one should do that, we never know which is the following in the line) either with the arguments given at first. If a constructor doesn't call its parent, the parent will be called _after_ the constructor proceeded with the arguments given for the `new` statement.
+
+== `terminal` ==
+
+If a function is not calling `this.legacy` at all, it can indicates its "terminality" by setting its property `terminal` to true - it will stop the legacy mechanism et that function, no more parent will be chained to her.
+
+Note: There is the shortcut `flag` in the function prototype to do such things easily.
+{{{
+var classA = classy({
+ aFunc: function() { ... }.flag({terminal: true})
+});
+}}}
