@@ -1,0 +1,36 @@
+#summary Shortcuts to have singleton done.
+
+= Introduction =
+
+To create a singleton is indeed like to create a class but using `classy.singleton` instead of `classy`.
+Also, the given inheritance can be either singletons or classes or a mix of both.
+
+= Extended member =
+
+It might happen for a singleton to wish one of its member to be extended.
+Let's take the example of "Observable" who wish to have "Events" as an extended member.
+{{{
+var Observable = classy.singleton({
+ events: {},
+ constructor: function Observable() {
+  classy.singleton.extendedMember(this, 'events');
+ }
+});
+
+var Clickable = classy.singleton({
+ events: { click: ['x', 'y'] }
+}, Observable)
+
+var Page = classy.singleton({
+ events: { refresh: [] }
+}, Observable)
+
+var WebPage = classy.singleton({}, Page, Clickable);
+console.dir(WebPage.events);
+/*
+ * Object
+ * click: Array[2]
+ * refresh: Array[0]
+ * __proto__: Object
+*/
+}}}
